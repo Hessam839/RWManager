@@ -1,0 +1,120 @@
+{
+  "brief": "RWManager: Windows file explorer in Rust with egui/eframe. Tasks 1–16 cover the completed Explorer build: navigation, views, background operations, search, tabs, This PC, clipboard, shell icons, native menus and drag-drop. Next stage: visual polish only. Give the app a quiet satin finish: layered surfaces, crisp typography and a narrow luminous accent on the active tab; keep file names and native icons central. Respect light and dark themes. Use existing egui styles and painter primitives, no new dependencies, assets, continuous animation or Win32 effects. Preserve keyboard access, virtualized views, native dialogs, error reporting and source safety. Preview pane, thumbnails, built-in zip, network drive mapping and outbound OLE DoDragDrop remain out of scope.",
+  "tasks": [
+    {
+      "goal": "Scaffold the Cargo binary crate `rwmanager` at the repo root with eframe. main.rs opens a native window titled 'RWManager' (1100x700). Add a .gitignore for /target.",
+      "acceptance": "`cargo build` succeeds. Cargo.toml contains only the eframe and trash dependencies. Running the binary shows an empty window.",
+      "check": "cargo build",
+      "status": "done"
+    },
+    {
+      "goal": "Implement the filesystem model in src/fs_ops.rs: an Entry struct {name, path, is_dir, size, modified, hidden}; list_dir(path, show_hidden) returning Result<Vec<Entry>>; list_drives() probing A:..Z:; known_folders() for Desktop/Documents/Downloads/Pictures/Music/Videos taken from USERPROFILE.",
+      "acceptance": "Unit tests in fs_ops::tests create temp dirs under std::env::temp_dir() and verify the listing contents, hidden filtering, folders-first sorting on every column in both directions, and that a failed listing returns Err instead of panicking. A drive test checks that list_drives contains the system drive (from SystemDrive).",
+      "check": "cargo test fs_ops::",
+      "status": "done"
+    },
+    {
+      "goal": "Navigation UI in src/app.rs: an editable address bar (Enter navigates; an invalid path shows an error and keeps the current dir); Back/Forward/Up/Refresh buttons with Alt+Left, Alt+Right, Alt+Up, F5 and Backspace shortcuts; a left sidebar with Quick access and This PC drives. Double-clicking or pressing Enter on a folder opens it; on a file it launches the file through explorer.exe. Keep navigation history in a pure History struct in fs_ops.rs.",
+      "acceptance": "History unit tests cover the push/back/forward cases and verify that the forward stack is truncated after a new push. The build is clippy-clean.",
+      "check": "cargo test fs_ops::history && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Views and selection: a Details view (Name, Date modified, Type, Size columns; clicking a header toggles sort), a List view, and a Large icons view (grid), switched from a toolbar. Selection supports click, Ctrl+click, Shift+click range, Ctrl+A, and arrow keys. Show human-readable sizes (KB/MB/GB) and a Type derived from the extension. Add a View toggle for hidden items. A status bar shows the item count, the selected count and the total size of the selection.",
+      "acceptance": "Pure helpers (format_size, type_label, range_select) have unit tests in fs_ops::view. The build is clippy-clean.",
+      "check": "cargo test fs_ops::view && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "File operations: Ctrl+C/Ctrl+X/Ctrl+V using the internal clipboard. Copy is recursive; on a name conflict it uses Explorer-style 'name - Copy.ext', 'name - Copy (2).ext'. Cut+paste moves the item (rename, falling back to copy+delete across volumes). Delete sends items to the Recycle Bin through the trash crate. Shift+Delete deletes permanently after a confirmation dialog. F2 renames inline and rejects invalid names (<>:\"/\\|?* characters, reserved names such as CON or NUL, trailing dot or space). Ctrl+Shift+N creates 'New folder' with unique numbering. Errors are reported per item, and a failure never deletes the source.",
+      "acceptance": "Unit tests in fs_ops::ops cover recursive copy, unique-name generation, move, validate_name, rejection of paste-into-self, and that a failed copy leaves the source intact. The build is clippy-clean.",
+      "check": "cargo test fs_ops::ops && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Search: a search box (Ctrl+F or Ctrl+E) does a case-insensitive name match recursively from the current folder on a background std::thread. It streams results over std::sync::mpsc, can be cancelled by an AtomicBool when the query changes or on navigation, and skips unreadable dirs. Results appear in the Details view with an extra Folder column. Escape clears the search.",
+      "acceptance": "A unit test in fs_ops::search builds a temp tree and asserts the matches found, case-insensitivity, and that cancellation stops the walk early. The UI never freezes during a search.",
+      "check": "cargo test fs_ops::search && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Tabs: each tab has its own path, history, view mode, selection and search. Ctrl+T opens a new tab (This PC or home), Ctrl+W or middle-click closes a tab (the last tab cannot be closed), and Ctrl+Tab cycles tabs. The tab title is the folder name. Add an 'Open in new tab' button for a selected folder.",
+      "acceptance": "Building and clippy pass. A TabState unit test, if any logic is extracted, passes. Manual check: two tabs navigate independently.",
+      "check": "cargo clippy --all-targets -- -D warnings && cargo test",
+      "status": "done"
+    },
+    {
+      "goal": "Background file operations: paste, delete and permanent delete run on a worker std::thread as one job. The job reports progress (bytes and items done out of the total, current file name) over std::sync::mpsc and can be cancelled through an AtomicBool. Large files are copied in chunks so cancellation works mid-file. The status bar shows a progress bar and a Cancel button, and the UI stays responsive. When the job ends, the tab that started it refreshes and selects the results, and every per-item error is reported. Remove the 'runs on the UI thread' ponytail.",
+      "acceptance": "Unit tests in fs_ops::jobs check that a copy job reports increasing progress and finishes with the correct tree. Cancelling during a copy removes the partial destination and leaves the source intact. Cancelling during a cross-volume move (copy_then_delete) never deletes the source. Per-item errors are returned and don't stop the remaining items.",
+      "check": "cargo fmt --check && cargo test fs_ops::jobs && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Natural name sort like Explorer (StrCmpLogicalW semantics): digit runs compare by number, so 'file2' comes before 'file10', and the rest compares case-insensitively. Implement it as a pure natural_cmp in fs_ops.rs (no FFI) and use it for name sorting and tie-breaks. Remove the name_cmp ponytail.",
+      "acceptance": "Unit tests in fs_ops::natural cover file2 < file10, leading zeros (a01 vs a1 ordering is stable and total), case-insensitivity, mixed text and digits, empty strings, and digit runs longer than u64. The sort_entries tests still pass.",
+      "check": "cargo fmt --check && cargo test fs_ops:: && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Local time: add the `windows` crate dependency, with only the needed Win32 features, and create src/win.rs for all unsafe FFI behind safe functions. Use SystemTimeToTzSpecificLocalTime so dates in the Details view show in local time, including the correct DST offset for each date. format_time stays pure and takes the offset. Remove the UTC ponytail.",
+      "acceptance": "Cargo.toml lists only eframe, trash and windows. A unit test in win::tests checks that the local offset for now and for a summer and a winter date is within ±14 hours and a whole number of 15-minute steps. Existing fs_ops::view time tests still pass.",
+      "check": "cargo fmt --check && cargo test win:: && cargo test fs_ops::view && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Fast large folders: the Details and List views draw only visible rows (egui ScrollArea::show_rows with a fixed row height). The Icons view draws only visible grid rows. Arrow-key scroll-to-cursor still works by computing the row offset. Each tab gets its own scroll-area id, so tabs keep their own scroll position. Remove the per-tab scroll ponytail.",
+      "acceptance": "A pure helper visible_range(scroll_offset, viewport_height, row_height, len) has unit tests in fs_ops::view (top, middle, end, empty list, viewport larger than the list). Manual check: a folder or search with 100k entries scrolls smoothly, and switching tabs keeps each tab's scroll position.",
+      "check": "cargo fmt --check && cargo test fs_ops::view && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "This PC page: a virtual location shown as a drive grid. Each tile shows the drive label, letter, type (local, removable, CD, network) and a used/free bar, read via GetVolumeInformationW, GetDriveTypeW and GetDiskFreeSpaceExW in win.rs. Represent locations in History as an enum Location {ThisPc, Dir(PathBuf)}. Up from a drive root goes to This PC, Ctrl+T and the startup tab open This PC, and the sidebar gets a This PC entry. File operations, paste and search are disabled there. Drives that aren't ready, such as an empty card reader, show without size and never block or error.",
+      "acceptance": "Unit tests in win::tests check that the system drive reports total > free > 0 and type local. History tests cover Location::ThisPc in back, forward and push. Up from 'C:\\' gives ThisPc.",
+      "check": "cargo fmt --check && cargo test win:: && cargo test fs_ops::history && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Windows clipboard interop: Ctrl+C and Ctrl+X put the selection on the system clipboard as CF_HDROP, plus the 'Preferred DropEffect' format (copy or move), so pasting in real Explorer works. Ctrl+V reads CF_HDROP and the drop effect from the clipboard, so files copied in Explorer paste into RWManager. Read the clipboard directly on Ctrl+V instead of relying on egui's Paste event. Drop the internal clipboard and the text-paths workaround. A cut pasted from RWManager clears the clipboard, like Explorer.",
+      "acceptance": "Pure DROPFILES encode and decode functions in win.rs round-trip paths, including non-ASCII names and long paths, with unit tests in win::tests::clip that don't touch the real clipboard. Manual check: copy in Explorer and paste in RWManager, and the other way, both work, and cut moves the files.",
+      "check": "cargo fmt --check && cargo test win:: && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Shell icons: get real file and folder icons through SHGetFileInfoW in win.rs. Use SHGFI_USEFILEATTRIBUTES per extension for ordinary files, and the actual file for .exe, .ico, .lnk and .url. Convert the HICON to RGBA, load it into an egui texture, and cache it by extension or path for the session. Use small icons in Details and List, and large icons in the Icons view and on the This PC tiles. If an icon lookup fails, keep the current glyph.",
+      "acceptance": "Unit tests in win::tests check that icon_rgba returns non-empty, correctly sized pixel buffers for '.txt', a folder and C:\\Windows\\explorer.exe. Icon lookups never block the UI; a cache test checks that a second lookup returns the cached result. Manual check: the views show real Windows icons.",
+      "check": "cargo fmt --check && cargo test win:: && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Right-click context menu (egui) on items and on empty space. On items: Open, Open in new tab (folders), Cut, Copy, Delete, Rename, Copy as path, Properties, Show more options. On empty space: View, Sort by, Paste, New folder, Refresh, Properties of the current folder. Right-clicking an item that isn't selected selects it first. Properties opens the native Windows Properties dialog via SHObjectProperties, or with multiple items via SHMultiFileProperties. Alt+Enter opens Properties. 'Show more options' (also Shift+F10) opens the native shell context menu through IContextMenu and TrackPopupMenu on the app's HWND, giving Open with, Send to, compress to zip and other shell extensions. After a shell command runs, the folder refreshes.",
+      "acceptance": "The build is clippy-clean. A unit test covers the pure right-click selection rule (selection_on_right_click) in fs_ops::view. Manual check: Properties shows the native dialog for one and several items, the native menu's 'Open with' and 'Compress to ZIP' work, and the app never crashes if a shell extension fails.",
+      "check": "cargo fmt --check && cargo test fs_ops::view && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Drag-drop. Internal: drag selected items onto a folder row or tile, a sidebar entry or a tab, using egui drag-and-drop. As in Explorer, the default is move on the same volume and copy across volumes; Ctrl forces copy and Shift forces move. A hover highlight and a cursor hint show the action. Dropping onto the item itself or into its own subfolder is refused. External: files dropped from Explorer onto the window (eframe dropped_files) are copied into the folder under the cursor or the current folder. Both run through the background job from the earlier task.",
+      "acceptance": "A pure drop_effect(src_paths, dest, ctrl, shift) in fs_ops::dnd has unit tests covering same volume, cross volume, Ctrl, Shift, drop onto self, drop into own subfolder, and drop into the same parent (no-op). Manual check: drag between tabs and from Explorer works.",
+      "check": "cargo fmt --check && cargo test fs_ops::dnd && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Establish a light/dark satin palette using egui Visuals: pearl or graphite content canvas, slightly raised chrome, one blue accent, readable secondary text, consistent borders, spacing and corner radii. Apply theme at setup, not every frame.",
+      "acceptance": "Test both palettes for at least 4.5:1 contrast for body and secondary text on their intended surfaces and selected text on selection fill. Focus and selection have visible outlines or markers, not hue alone. No new dependency or idle repaint loop.",
+      "check": "cargo fmt --check && cargo test app:: && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Restyle tab strip, address/search controls and sidebar as one navigation system. Give the active tab a fine static highlight edge; use aligned control heights, compact section labels and a clear current-location marker. Reuse existing interactions and widget responses.",
+      "acceptance": "Manual review at 1100×700 and a narrower window: address and search remain editable, tab names do not push navigation offscreen, keyboard focus stays visible, sidebar and tab labels remain drop targets. Existing tab and navigation tests pass.",
+      "check": "cargo fmt --check && cargo test app:: && cargo test fs_ops::history && cargo clippy --all-targets -- -D warnings",
+      "status": "done"
+    },
+    {
+      "goal": "Carry the finish into Details, List, Large icons and This PC. Align icons and text to a common inset; use quiet row stripes, clear selection and restrained drive cards. Give status, progress and errors distinct text hierarchy without hiding paths, Cancel or per-item failures.",
+      "acceptance": "Manual comparison in both themes at normal and 150% display scaling: long names clip within cells, drive capacity is readable, hover differs from selection and drop highlight, inline rename fits, and search, empty folders and active jobs remain legible. Preserve virtualized drawing, row-pitch scroll math and native icons. Run existing tests and release build.",
+      "check": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo build --release",
+      "status": "done"
+    }
+  ],
+  "final_check": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo build --release"
+}
