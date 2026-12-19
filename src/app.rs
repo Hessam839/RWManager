@@ -2122,10 +2122,11 @@ impl Tab {
                                 v.text_color()
                             };
                             let full = fs_ops::display_name(&e.name, e.is_dir, self.show_ext);
-                            let name = if full.chars().count() > 14 {
-                                full.chars().take(13).collect::<String>() + "…"
+                            let name = fs_ops::visual_order(&full);
+                            let name = if name.chars().count() > 14 {
+                                name.chars().take(13).collect::<String>() + "…"
                             } else {
-                                full
+                                name
                             };
                             let top = rect.center_top();
                             let name_pos = top + egui::vec2(0.0, 66.0);

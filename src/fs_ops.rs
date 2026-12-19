@@ -2232,6 +2232,15 @@ mod view {
     }
 
     #[test]
+    fn visual_order_icon_names() {
+        let folder = visual_order(&display_name("پوشه جدید", true, true));
+        assert_ne!(folder, "پوشه جدید");
+        assert_eq!(folder.chars().count(), 9);
+        let file = visual_order(&display_name("علی.txt", false, false));
+        assert_eq!(file, visual_order("علی"));
+    }
+
+    #[test]
     fn visual_order_digits_stay_ltr() {
         assert_eq!(visual_order("file123"), "file123");
         // Arabic-Indic digits are LTR-class: order preserved inside (rare in paths).
